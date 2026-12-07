@@ -108,22 +108,23 @@ struct DigiaWebEngagePluginTests {
         #expect(h.bridge.delayedGateReleases == ["exp_1"], "cancel settles the hold, so the free still rides the observer")
     }
 
-    @Test("hold released while the outcome is unsettled releases the gate, close only at dismiss")
-    func holdReleasedReleasesGateBeforeOutcome() async {
+    @Test("a PiP's early hold release keeps the gate shut until the outcome (de_workspace#398)")
+    func holdReleasedKeepsGateUntilOutcome() async {
         let h = Harness()
         h.bridge.emitPrepared(inAppPayload())
         h.core.markDisplaying()
 
+        // Core frees a floating experience's hold at the impression.
         h.core.releaseHold()
         await drainMainActor()
 
-        #expect(h.bridge.releasedGates == ["exp_1"], "the gate rides holdReleased")
+        #expect(h.bridge.releasedGates.isEmpty, "an open gate lets the close echo re-deliver the live PiP")
         #expect(h.bridge.eventsNamed("notification_close").isEmpty, "no close before the outcome")
 
         h.core.settle(.dismissed(reason: .userClose, completed: false))
         await drainMainActor()
 
-        #expect(h.bridge.releasedGates == ["exp_1"], "exactly one release")
+        #expect(h.bridge.releasedGates == ["exp_1"], "the gate opens at the outcome, once")
         #expect(h.bridge.eventsNamed("notification_close").count == 1, "close still sent only at dismissed outcome")
     }
 

@@ -28,14 +28,15 @@ import DigiaEngage
 /// and WebEngage will not prepare it again. Because a suppressed notification
 /// never reaches WebEngage's own dismiss callback, nothing on WebEngage's side
 /// ever clears that mark — so the plugin must, and it does so 1 s after the
-/// presentation's `holdReleased` settles: `notification_close` makes WebEngage
+/// presentation's `outcome` settles: `notification_close` makes WebEngage
 /// re-prepare the campaign it just closed within milliseconds.
 ///
-/// The gate stays a *de-duplication* gate, not a queue hold: the delay stops
-/// WebEngage preparing the same campaign on top of itself. An inline outcome
-/// fires only when its slot hides, and that may be never — binding to `outcome`
-/// would silence that experiment for the rest of the session. Modals are
-/// unaffected: the two settle together there.
+/// The gate means "Digia still owns this experiment", so it follows the
+/// campaign, not the hold. A floating experience (PiP) frees its hold at the
+/// impression; a gate released with it let the close echo deliver the PiP
+/// again (de_workspace#398). An inline campaign waiting for its slot keeps its
+/// gate too — a re-sent copy would duplicate the one still parked. Modals are
+/// unaffected: hold and outcome settle together there.
 @MainActor
 public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
 
@@ -237,8 +238,8 @@ public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
     /// Hands a trigger to Digia and binds WebEngage's side to the handle.
     ///
     /// Three bindings, and no fourth: view/click ride `onSignal`, the close
-    /// analytic rides `outcome` via `finish`, and the gate rides `holdReleased`
-    /// via `notifyDismissed` — see the type doc.
+    /// analytic rides `outcome` via `finish`, and the gate rides `outcome` via
+    /// `notifyDismissed` — see the type doc.
     private func deliver(_ trigger: CEPTriggerPayload) {
         let experimentId = Self.experimentId(of: trigger)
         guard let host else {
@@ -276,16 +277,19 @@ public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
             }
         }
 
-        // Gate rides holdReleased; attach before the sync-drop check so settled
-        // holds still free. weak self: a parked task must not retain the plugin.
+        // The gate follows the campaign, not the hold: a floating experience
+        // (PiP) frees its hold at the impression, and an open gate then lets the
+        // `notification_close` echo deliver it again (de_workspace#398). Attach
+        // before the sync-drop check so a settled drop still frees.
+        // weak self: a parked task must not retain the plugin.
         Task { @MainActor [weak self] in
-            _ = await presentation.holdReleased.value
+            _ = await presentation.outcome.value
             self?.bridge.notifyDismissed(experimentId: experimentId)
         }
 
         // A synchronous drop settled before any task could be scheduled. Finish
-        // inline rather than across a suspension point; the hold observer above
-        // still schedules the gate.
+        // inline rather than across a suspension point; the outcome observer
+        // above still schedules the gate.
         if let outcome = presentation.outcome.settledValue {
             finish(experimentId: experimentId, trigger: trigger, displayed: didDisplay(outcome))
             return
@@ -339,7 +343,7 @@ public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
 
     /// The single terminal funnel. Idempotent through `live`, so the outcome
     /// task, a WebEngage-side dismissal and `detach()` may all call it.
-    /// Markings and cache eviction only — the gate rides `holdReleased`.
+    /// Markings and cache eviction only — the gate has its own outcome observer.
     private func finish(experimentId: String, trigger: CEPTriggerPayload, displayed: Bool) {
         guard live.removeValue(forKey: experimentId) != nil else { return }
         dispatcher.experienceEnded(trigger, displayed: displayed)

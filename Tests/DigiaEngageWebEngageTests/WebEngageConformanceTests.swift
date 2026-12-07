@@ -41,11 +41,10 @@ private final class Harness {
 /// nothing on WebEngage's side ever clears the mark — only the plugin can, and a
 /// mark left set silences that campaign for the rest of the session.
 ///
-/// The gate rides `holdReleased` after a 1 s echo delay, matching
-/// Flutter/Android — not `outcome`. An inline outcome fires only when its slot
-/// hides, which may be never. It stays a de-duplication gate: the delay stops
-/// WebEngage preparing the same campaign on top of itself. C7 is where that
-/// shows.
+/// The gate rides `outcome` after a 1 s echo delay, matching Flutter/Android —
+/// not `holdReleased`. A PiP frees its hold at the impression, and a gate
+/// released with it let the close echo re-deliver it (de_workspace#398). C7 is
+/// where that shows.
 @MainActor
 @Suite("DigiaWebEngagePlugin — CEP conformance (spec §8.3)", .serialized)
 struct WebEngageConformanceTests {
@@ -209,9 +208,9 @@ struct WebEngageConformanceTests {
         h.core.releaseHold()
         await drainMainActor()
 
-        // The gate rides `holdReleased` after the echo delay (immediate in
-        // tests), so it moves here — an inline outcome may never fire.
-        #expect(h.bridge.releasedGates == ["exp_1"])
+        // The gate rides the outcome, so the hold release leaves it shut —
+        // otherwise the close echo re-delivers a live PiP (de_workspace#398).
+        #expect(h.bridge.releasedGates.isEmpty)
 
         h.core.emitClicked(elementId: "primary_cta")
         #expect(
@@ -222,7 +221,7 @@ struct WebEngageConformanceTests {
         h.core.settle(.dismissed(reason: .screenExit, completed: true))
         await drainMainActor()
 
-        #expect(h.bridge.releasedGates == ["exp_1"], "exactly one unblock, not one per phase")
+        #expect(h.bridge.releasedGates == ["exp_1"], "the gate opens at the outcome, exactly once")
         #expect(h.bridge.eventsNamed("notification_close").count == 1, "final marking at the outcome")
     }
 
