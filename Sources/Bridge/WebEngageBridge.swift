@@ -319,13 +319,23 @@ extension WebEngageSdkBridge: WEGInAppNotificationProtocol {
         // ── Step 2: Digia campaign → suppress WebEngage's own renderer ──────────
         stopRendering?.pointee = true
 
-        // ── Step 3: Ensure experimentId is forwarded under the canonical key ────
+        // ── Step 3: Ensure experimentId and variationId use the canonical keys ──
         let experimentId = str(raw["notificationEncId"]
                                ?? raw["experimentId"] ?? raw["experiment_id"]) ?? ""
+        // WebEngage iOS carries the variation under `id`, next to
+        // `notificationEncId`, and has no `variationId` key. Without it the
+        // mapper falls back to the experiment id, so view/close/click name a
+        // variation that does not exist and WebEngage re-delivers the in-app
+        // (de_workspace#399). Android reads it from `InAppNotificationData`.
+        let variationId = str(raw["variationId"] ?? raw["variation_id"] ?? raw["id"]) ?? ""
         var payload = raw
         if !experimentId.isEmpty, payload["experimentId"] == nil {
             payload["experimentId"] = experimentId
         }
+        if !variationId.isEmpty, payload["variationId"] == nil {
+            payload["variationId"] = variationId
+        }
+        log.d("Digia in-app prepared (keys=\(raw.keys.sorted().joined(separator: ",")))")
 
         // ── Step 4: Claimed, but not mappable → let go of everything ────────────
         // `isDigiaCampaign` is deliberately wider than the mapper: a
@@ -348,7 +358,6 @@ extension WebEngageSdkBridge: WEGInAppNotificationProtocol {
             var cacheEntry = payload
             cacheEntry["experimentId"] = experimentId
             let layoutId    = str(raw["layoutId"] ?? raw["layout_id"]) ?? ""
-            let variationId = str(raw["variationId"] ?? raw["variation_id"]) ?? ""
             if !layoutId.isEmpty    { cacheEntry["layoutId"]    = layoutId }
             if !variationId.isEmpty { cacheEntry["variationId"] = variationId }
             dataCache.put(experimentId: experimentId, data: cacheEntry)
