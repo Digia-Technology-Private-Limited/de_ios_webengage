@@ -226,10 +226,7 @@ struct WebEngageSdkBridgeTests {
     }
 }
 
-/// de_workspace#399: WebEngage iOS names the variation `id`, next to
-/// `notificationEncId`, with no `variationId` key. Losing it makes every
-/// view/close/click name the experiment as its variation, and WebEngage then
-/// re-delivers the in-app seconds after each dismiss.
+/// de_workspace#399: WebEngage iOS sends the variation under `id`.
 @Suite("WebEngageSdkBridge — variation id")
 struct WebEngageSdkBridgeVariationTests {
 
