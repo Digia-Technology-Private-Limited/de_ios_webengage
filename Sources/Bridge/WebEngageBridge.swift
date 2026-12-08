@@ -266,7 +266,9 @@ internal final class WebEngageSdkBridge: NSObject, WebEngageBridgeProtocol, @unc
 
     func releaseGate(experimentId: String) {
         guard !experimentId.isEmpty else { return }
-        activeExperimentIds.remove(experimentId)
+        if activeExperimentIds.remove(experimentId) != nil {
+            log.d("In-app gate released (experimentId=\(experimentId))")
+        }
     }
 
     func notifyDismissed(experimentId: String) {
@@ -355,9 +357,9 @@ extension WebEngageSdkBridge: WEGInAppNotificationProtocol {
         }
 
         // ── Step 6: Gate check — block duplicate fires for the same campaign ───
-        // Duplicates never reach the plugin; stay silent.
         if !experimentId.isEmpty {
             if activeExperimentIds.contains(experimentId) {
+                log.d("Duplicate prepare blocked by the gate (experimentId=\(experimentId))")
                 return inAppNotificationData
             }
             activeExperimentIds.insert(experimentId)
