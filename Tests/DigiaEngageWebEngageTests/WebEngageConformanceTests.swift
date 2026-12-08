@@ -198,7 +198,7 @@ struct WebEngageConformanceTests {
         #expect(h.bridge.releasedGates.sorted() == ["exp_a", "exp_b"], "two presentations, two releases")
     }
 
-    @Test("C7 — hold released early: one unblock at outcome, clicked still marked, no close on a CTA")
+    @Test("C7 — hold released early: one unblock at outcome, a CTA that ends it is a click and a close")
     func c7EarlyHoldRelease() async {
         let h = Harness()
         h.bridge.emitPrepared(inAppPayload())
@@ -220,7 +220,7 @@ struct WebEngageConformanceTests {
         await drainMainActor()
 
         #expect(h.bridge.releasedGates == ["exp_1"], "exactly one unblock, at the outcome")
-        #expect(h.bridge.eventsNamed("notification_close").isEmpty, "a CTA tap is a click, not a close")
+        #expect(h.bridge.eventsNamed("notification_close").count == 1, "a CTA that dismisses still closes")
     }
 
     @Test("C8 — sync drop with the unblock bound after the fact still fires")

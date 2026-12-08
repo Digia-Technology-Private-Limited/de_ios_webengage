@@ -163,7 +163,7 @@ public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
             finish(
                 experimentId: experimentId,
                 trigger: presentation.trigger,
-                closed: presentation.outcome.settledValue.map(isClose) ?? false
+                displayed: presentation.outcome.settledValue.map(didDisplay) ?? false
             )
         }
         live.removeAll()
@@ -229,7 +229,7 @@ public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
         finish(
             experimentId: campaignID,
             trigger: presentation.trigger,
-            closed: presentation.outcome.settledValue.map(isClose) ?? false
+            displayed: presentation.outcome.settledValue.map(didDisplay) ?? false
         )
     }
 
@@ -290,13 +290,13 @@ public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
         // inline rather than across a suspension point; the hold observer above
         // still schedules the gate.
         if let outcome = presentation.outcome.settledValue {
-            finish(experimentId: experimentId, trigger: trigger, closed: isClose(outcome))
+            finish(experimentId: experimentId, trigger: trigger, displayed: didDisplay(outcome))
             return
         }
 
         Task { @MainActor [weak self] in
             let outcome = await presentation.outcome.value
-            self?.finish(experimentId: experimentId, trigger: trigger, closed: isClose(outcome))
+            self?.finish(experimentId: experimentId, trigger: trigger, displayed: didDisplay(outcome))
         }
     }
 
@@ -343,9 +343,9 @@ public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
     /// The single terminal funnel. Idempotent through `live`, so the outcome
     /// task, a WebEngage-side dismissal and `detach()` may all call it.
     /// Markings and cache eviction only — the gate rides `holdReleased`.
-    private func finish(experimentId: String, trigger: CEPTriggerPayload, closed: Bool) {
+    private func finish(experimentId: String, trigger: CEPTriggerPayload, displayed: Bool) {
         guard live.removeValue(forKey: experimentId) != nil else { return }
-        dispatcher.experienceEnded(trigger, closed: closed)
+        dispatcher.experienceEnded(trigger, displayed: displayed)
     }
 }
 
@@ -365,8 +365,8 @@ private func onMainActor(_ work: @escaping @MainActor () -> Void) {
     }
 }
 
-/// A dismissal is a close, except a CTA tap, which is a click as in WebEngage's own renderer.
-private func isClose(_ outcome: PresentationOutcome) -> Bool {
-    if case .dismissed(let reason, _) = outcome { return reason != .ctaAction }
+/// `dismissed` is the only arm that means the experience reached the screen.
+private func didDisplay(_ outcome: PresentationOutcome) -> Bool {
+    if case .dismissed = outcome { return true }
     return false
 }
