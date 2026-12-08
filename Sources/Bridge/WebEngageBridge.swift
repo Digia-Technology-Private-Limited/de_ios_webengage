@@ -379,7 +379,17 @@ extension WebEngageSdkBridge: WEGInAppNotificationProtocol {
             return inAppNotificationData
         }
 
-        // ── Step 5: Cache for event dispatch ────────────────────────────────────
+        // ── Step 5: Gate check — block duplicate fires for the same campaign ───
+        // Duplicates never reach the plugin; stay silent.
+        if !experimentId.isEmpty {
+            if activeExperimentIds.contains(experimentId) {
+                return inAppNotificationData
+            }
+            activeExperimentIds.insert(experimentId)
+        }
+
+        // ── Step 6: Cache for event dispatch ────────────────────────────────────
+        // After the gate, so a blocked duplicate can't overwrite the live campaign's payload.
         if !experimentId.isEmpty {
             var cacheEntry = payload
             cacheEntry["experimentId"] = experimentId
@@ -388,15 +398,6 @@ extension WebEngageSdkBridge: WEGInAppNotificationProtocol {
             if !variationId.isEmpty { cacheEntry["variationId"] = variationId }
             cacheEntry[Self.preparedNotificationKey] = raw
             dataCache.put(experimentId: experimentId, data: cacheEntry)
-        }
-
-        // ── Step 6: Gate check — block duplicate fires for the same campaign ───
-        // Duplicates never reach the plugin; stay silent.
-        if !experimentId.isEmpty {
-            if activeExperimentIds.contains(experimentId) {
-                return inAppNotificationData
-            }
-            activeExperimentIds.insert(experimentId)
         }
 
         // ── Step 7: Forward to plugin, or drop at once ─────────────────────────
