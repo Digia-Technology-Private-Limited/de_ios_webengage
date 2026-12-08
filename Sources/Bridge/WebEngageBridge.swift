@@ -359,7 +359,7 @@ extension WebEngageSdkBridge: WEGInAppNotificationProtocol {
         // ── Step 6: Gate check — block duplicate fires for the same campaign ───
         if !experimentId.isEmpty {
             if activeExperimentIds.contains(experimentId) {
-                log.d("In-app prepare blocked by gate (duplicate, experimentId=\(experimentId))")
+                log.d("Duplicate prepare blocked by the gate (experimentId=\(experimentId))")
                 return inAppNotificationData
             }
             activeExperimentIds.insert(experimentId)
