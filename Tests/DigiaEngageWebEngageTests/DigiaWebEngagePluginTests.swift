@@ -108,8 +108,8 @@ struct DigiaWebEngagePluginTests {
         #expect(h.bridge.delayedGateReleases == ["exp_1"], "cancel settles the hold, so the free still rides the observer")
     }
 
-    @Test("hold released while the outcome is unsettled releases the gate, close only at dismiss")
-    func holdReleasedReleasesGateBeforeOutcome() async {
+    @Test("hold released while the outcome is unsettled keeps the gate, close only at dismiss")
+    func holdReleasedKeepsGateUntilOutcome() async {
         let h = Harness()
         h.bridge.emitPrepared(inAppPayload())
         h.core.markDisplaying()
@@ -117,14 +117,26 @@ struct DigiaWebEngagePluginTests {
         h.core.releaseHold()
         await drainMainActor()
 
-        #expect(h.bridge.releasedGates == ["exp_1"], "the gate rides holdReleased")
+        #expect(h.bridge.releasedGates.isEmpty, "the gate rides the outcome")
         #expect(h.bridge.eventsNamed("notification_close").isEmpty, "no close before the outcome")
 
         h.core.settle(.dismissed(reason: .userClose, completed: false))
         await drainMainActor()
 
-        #expect(h.bridge.releasedGates == ["exp_1"], "exactly one release")
+        #expect(h.bridge.releasedGates == ["exp_1"], "released once, at the outcome")
         #expect(h.bridge.eventsNamed("notification_close").count == 1, "close still sent only at dismissed outcome")
+    }
+
+    @Test("an inline released at acceptance frees the gate before display, so a re-delivery can replace it")
+    func undrawnInlineFreesGateAtHoldRelease() async {
+        let h = Harness()
+        h.bridge.emitPrepared(inAppPayload())
+
+        h.core.releaseHoldAtAcceptance()
+        await drainMainActor()
+
+        #expect(h.bridge.releasedGates == ["exp_1"])
+        #expect(!h.core.isSettled)
     }
 
     // MARK: - notification_close: the dismissed arm only
