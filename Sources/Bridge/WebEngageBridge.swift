@@ -194,13 +194,24 @@ internal final class WebEngageSdkBridge: NSObject, WebEngageBridgeProtocol, @unc
         switch eventName {
         case "notification_view": selectorName = "trackViewForNotification:"
         case "notification_close": selectorName = "trackCloseForNotification:"
+        case "notification_click": selectorName = "trackClickForNotification:customData:"
         default: return false
         }
         guard let experimentId = systemData["experiment_id"] as? String,
-              let notification = dataCache.get(experimentId: experimentId)?[Self.preparedNotificationKey]
+              var notification = dataCache.get(experimentId: experimentId)?[Self.preparedNotificationKey]
                 as? [String: Any],
               let trackerCls = NSClassFromString("WEGNotificationEventTracker") else { return false }
-        return callPrivate(trackerCls as AnyObject, NSSelectorFromString(selectorName), notification as NSDictionary)
+        guard eventName == "notification_click" else {
+            return callPrivate(trackerCls as AnyObject, NSSelectorFromString(selectorName), notification as NSDictionary)
+        }
+        // WebEngage's click tracker silently does nothing without a CTA id.
+        guard let cta = systemData["call_to_action"] as? String, !cta.isEmpty else { return false }
+        // Without `actions`, WebEngage can't also open a link for the CTA Digia already handled.
+        notification.removeValue(forKey: "actions")
+        return callPrivate(
+            trackerCls as AnyObject, NSSelectorFromString(selectorName),
+            notification as NSDictionary, ["actionEId": cta] as NSDictionary
+        )
     }
 
     func trackSystemEvent(eventName: String, systemData: [String: Any], eventData: [String: Any]) {
