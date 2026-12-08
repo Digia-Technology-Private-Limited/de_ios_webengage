@@ -173,7 +173,38 @@ internal final class WebEngageSdkBridge: NSObject, WebEngageBridgeProtocol, @unc
         return true
     }
 
+    /// Fires a private WebEngage method taking one object, with the same guard as [callPrivate].
+    @discardableResult
+    internal func callPrivate(_ target: AnyObject, _ sel: Selector, _ arg1: AnyObject) -> Bool {
+        guard target.responds(to: sel) else {
+            logMissing(sel)
+            return false
+        }
+        typealias VoidIMP = @convention(c) (AnyObject, Selector, AnyObject) -> Void
+        unsafeBitCast(target.method(for: sel), to: VoidIMP.self)(target, sel, arg1)
+        return true
+    }
+
+    /// Cache key for the untouched `notificationPrepared` payload.
+    private static let preparedNotificationKey = "_preparedNotification"
+
+    /// WebEngage iOS enforces frequency caps from counters that only its own tracker writes.
+    private func trackWithWebEngageTracker(eventName: String, systemData: [String: Any]) -> Bool {
+        let selectorName: String
+        switch eventName {
+        case "notification_view": selectorName = "trackViewForNotification:"
+        case "notification_close": selectorName = "trackCloseForNotification:"
+        default: return false
+        }
+        guard let experimentId = systemData["experiment_id"] as? String,
+              let notification = dataCache.get(experimentId: experimentId)?[Self.preparedNotificationKey]
+                as? [String: Any],
+              let trackerCls = NSClassFromString("WEGNotificationEventTracker") else { return false }
+        return callPrivate(trackerCls as AnyObject, NSSelectorFromString(selectorName), notification as NSDictionary)
+    }
+
     func trackSystemEvent(eventName: String, systemData: [String: Any], eventData: [String: Any]) {
+        if trackWithWebEngageTracker(eventName: eventName, systemData: systemData) { return }
         // Build the andValue dict the same way WebEngage fires notification_view
         // internally: put campaign data under "system_data_overrides" so the
         // WEGEvent factory merges it into system_data (not event_data).
@@ -355,6 +386,7 @@ extension WebEngageSdkBridge: WEGInAppNotificationProtocol {
             let layoutId    = str(raw["layoutId"] ?? raw["layout_id"]) ?? ""
             if !layoutId.isEmpty    { cacheEntry["layoutId"]    = layoutId }
             if !variationId.isEmpty { cacheEntry["variationId"] = variationId }
+            cacheEntry[Self.preparedNotificationKey] = raw
             dataCache.put(experimentId: experimentId, data: cacheEntry)
         }
 
