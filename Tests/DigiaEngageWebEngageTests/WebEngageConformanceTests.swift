@@ -41,8 +41,8 @@ private final class Harness {
 /// nothing on WebEngage's side ever clears the mark — only the plugin can, and a
 /// mark left set silences that campaign for the rest of the session.
 ///
-/// The gate rides `outcome` after a 1 s echo delay, so a PiP or inline that
-/// freed its hold early still blocks its own re-delivery. C7 is where that
+/// The gate waits for the outcome while on screen, after a 1 s echo delay, so a
+/// PiP that freed its hold early still blocks its own re-delivery. C7 is where that
 /// shows.
 @MainActor
 @Suite("DigiaWebEngagePlugin — CEP conformance (spec §8.3)", .serialized)
@@ -198,7 +198,7 @@ struct WebEngageConformanceTests {
         #expect(h.bridge.releasedGates.sorted() == ["exp_a", "exp_b"], "two presentations, two releases")
     }
 
-    @Test("C7 — hold released early: one unblock at outcome, clicked still marked, no close on screen exit")
+    @Test("C7 — hold released early: one unblock at outcome, clicked still marked, no close on a CTA")
     func c7EarlyHoldRelease() async {
         let h = Harness()
         h.bridge.emitPrepared(inAppPayload())
@@ -216,11 +216,11 @@ struct WebEngageConformanceTests {
             "a click after the hold released is still marked"
         )
 
-        h.core.settle(.dismissed(reason: .screenExit, completed: true))
+        h.core.settle(.dismissed(reason: .ctaAction, completed: true))
         await drainMainActor()
 
         #expect(h.bridge.releasedGates == ["exp_1"], "exactly one unblock, at the outcome")
-        #expect(h.bridge.eventsNamed("notification_close").isEmpty, "a screen exit is not a user close")
+        #expect(h.bridge.eventsNamed("notification_close").isEmpty, "a CTA tap is a click, not a close")
     }
 
     @Test("C8 — sync drop with the unblock bound after the fact still fires")

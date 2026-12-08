@@ -52,13 +52,13 @@ internal final class WebEngageEventDispatcher {
 
     /// The presentation settled. Terminal, and reached on **both** outcome arms.
     ///
-    /// - Parameter userDismissed: whether the user closed the experience.
-    ///   `notification_close` is sent only then: a drop had no notification to
-    ///   close, and a CTA tap is already reported as `notification_click`.
-    func experienceEnded(_ payload: CEPTriggerPayload, userDismissed: Bool) {
+    /// - Parameter closed: a dismissal other than a CTA tap. `notification_close`
+    ///   is sent only then: a drop had no notification to close, and a CTA tap is
+    ///   already a `notification_click`.
+    func experienceEnded(_ payload: CEPTriggerPayload, closed: Bool) {
         let ids = identifiers(for: payload)
 
-        if userDismissed {
+        if closed {
             log.i("CEP close marked (notification_close, experimentId=\(ids.experimentId))", campaign: payload.campaignKey)
             bridge.trackSystemEvent(eventName: "notification_close", systemData: ids.systemData, eventData: [:])
         }
