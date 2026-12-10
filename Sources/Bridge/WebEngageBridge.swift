@@ -202,7 +202,10 @@ internal final class WebEngageSdkBridge: NSObject, WebEngageBridgeProtocol, @unc
                 as? [String: Any],
               let trackerCls = NSClassFromString("WEGNotificationEventTracker") else { return false }
         guard eventName == "notification_click" else {
-            return callPrivate(trackerCls as AnyObject, NSSelectorFromString(selectorName), notification as NSDictionary)
+            let tracked = callPrivate(trackerCls as AnyObject, NSSelectorFromString(selectorName), notification as NSDictionary)
+            // A closed in-app is done; the next accepted prepare stores a fresh payload.
+            if tracked, eventName == "notification_close" { dataCache.remove(experimentId: experimentId) }
+            return tracked
         }
         // WebEngage's click tracker silently does nothing without a CTA id.
         guard let cta = systemData["call_to_action"] as? String, !cta.isEmpty else { return false }
@@ -216,6 +219,10 @@ internal final class WebEngageSdkBridge: NSObject, WebEngageBridgeProtocol, @unc
 
     func trackSystemEvent(eventName: String, systemData: [String: Any], eventData: [String: Any]) {
         if trackWithWebEngageTracker(eventName: eventName, systemData: systemData) { return }
+        if eventName.hasPrefix("notification_") {
+            // Server-only event: WebEngage's on-device caps never see it, so the in-app may re-show.
+            log.w("WebEngage tracker unavailable, falling back to server-only event (event=\(eventName))")
+        }
         // Build the andValue dict the same way WebEngage fires notification_view
         // internally: put campaign data under "system_data_overrides" so the
         // WEGEvent factory merges it into system_data (not event_data).
