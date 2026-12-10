@@ -41,10 +41,8 @@ private final class Harness {
 /// nothing on WebEngage's side ever clears the mark — only the plugin can, and a
 /// mark left set silences that campaign for the rest of the session.
 ///
-/// The gate rides `holdReleased` after a 1 s echo delay, matching
-/// Flutter/Android — not `outcome`. An inline outcome fires only when its slot
-/// hides, which may be never. It stays a de-duplication gate: the delay stops
-/// WebEngage preparing the same campaign on top of itself. C7 is where that
+/// The gate waits for the outcome while on screen, after a 1 s echo delay, so a
+/// PiP that freed its hold early still blocks its own re-delivery. C7 is where that
 /// shows.
 @MainActor
 @Suite("DigiaWebEngagePlugin — CEP conformance (spec §8.3)", .serialized)
@@ -200,7 +198,7 @@ struct WebEngageConformanceTests {
         #expect(h.bridge.releasedGates.sorted() == ["exp_a", "exp_b"], "two presentations, two releases")
     }
 
-    @Test("C7 — hold released early: one unblock, clicked still marked, final marking at outcome")
+    @Test("C7 — hold released early: one unblock at outcome, a CTA that ends it is a click and a close")
     func c7EarlyHoldRelease() async {
         let h = Harness()
         h.bridge.emitPrepared(inAppPayload())
@@ -209,9 +207,8 @@ struct WebEngageConformanceTests {
         h.core.releaseHold()
         await drainMainActor()
 
-        // The gate rides `holdReleased` after the echo delay (immediate in
-        // tests), so it moves here — an inline outcome may never fire.
-        #expect(h.bridge.releasedGates == ["exp_1"])
+        // The gate rides the outcome, so a live experience still blocks its re-delivery.
+        #expect(h.bridge.releasedGates.isEmpty)
 
         h.core.emitClicked(elementId: "primary_cta")
         #expect(
@@ -219,11 +216,11 @@ struct WebEngageConformanceTests {
             "a click after the hold released is still marked"
         )
 
-        h.core.settle(.dismissed(reason: .screenExit, completed: true))
+        h.core.settle(.dismissed(reason: .ctaAction, completed: true))
         await drainMainActor()
 
-        #expect(h.bridge.releasedGates == ["exp_1"], "exactly one unblock, not one per phase")
-        #expect(h.bridge.eventsNamed("notification_close").count == 1, "final marking at the outcome")
+        #expect(h.bridge.releasedGates == ["exp_1"], "exactly one unblock, at the outcome")
+        #expect(h.bridge.eventsNamed("notification_close").count == 1, "a CTA that dismisses still closes")
     }
 
     @Test("C8 — sync drop with the unblock bound after the fact still fires")

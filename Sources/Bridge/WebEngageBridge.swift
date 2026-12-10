@@ -173,7 +173,56 @@ internal final class WebEngageSdkBridge: NSObject, WebEngageBridgeProtocol, @unc
         return true
     }
 
+    /// Fires a private WebEngage method taking one object, with the same guard as [callPrivate].
+    @discardableResult
+    internal func callPrivate(_ target: AnyObject, _ sel: Selector, _ arg1: AnyObject) -> Bool {
+        guard target.responds(to: sel) else {
+            logMissing(sel)
+            return false
+        }
+        typealias VoidIMP = @convention(c) (AnyObject, Selector, AnyObject) -> Void
+        unsafeBitCast(target.method(for: sel), to: VoidIMP.self)(target, sel, arg1)
+        return true
+    }
+
+    /// Cache key for the untouched `notificationPrepared` payload.
+    private static let preparedNotificationKey = "_preparedNotification"
+
+    /// WebEngage iOS enforces frequency caps from counters that only its own tracker writes.
+    private func trackWithWebEngageTracker(eventName: String, systemData: [String: Any]) -> Bool {
+        let selectorName: String
+        switch eventName {
+        case "notification_view": selectorName = "trackViewForNotification:"
+        case "notification_close": selectorName = "trackCloseForNotification:"
+        case "notification_click": selectorName = "trackClickForNotification:customData:"
+        default: return false
+        }
+        guard let experimentId = systemData["experiment_id"] as? String,
+              var notification = dataCache.get(experimentId: experimentId)?[Self.preparedNotificationKey]
+                as? [String: Any],
+              let trackerCls = NSClassFromString("WEGNotificationEventTracker") else { return false }
+        guard eventName == "notification_click" else {
+            let tracked = callPrivate(trackerCls as AnyObject, NSSelectorFromString(selectorName), notification as NSDictionary)
+            // A closed in-app is done; the next accepted prepare stores a fresh payload.
+            if tracked, eventName == "notification_close" { dataCache.remove(experimentId: experimentId) }
+            return tracked
+        }
+        // WebEngage's click tracker silently does nothing without a CTA id.
+        guard let cta = systemData["call_to_action"] as? String, !cta.isEmpty else { return false }
+        // Without `actions`, WebEngage can't also open a link for the CTA Digia already handled.
+        notification.removeValue(forKey: "actions")
+        return callPrivate(
+            trackerCls as AnyObject, NSSelectorFromString(selectorName),
+            notification as NSDictionary, ["actionEId": cta] as NSDictionary
+        )
+    }
+
     func trackSystemEvent(eventName: String, systemData: [String: Any], eventData: [String: Any]) {
+        if trackWithWebEngageTracker(eventName: eventName, systemData: systemData) { return }
+        if eventName.hasPrefix("notification_") {
+            // Server-only event: WebEngage's on-device caps never see it, so the in-app may re-show.
+            log.w("WebEngage tracker unavailable, falling back to server-only event (event=\(eventName))")
+        }
         // Build the andValue dict the same way WebEngage fires notification_view
         // internally: put campaign data under "system_data_overrides" so the
         // WEGEvent factory merges it into system_data (not event_data).
@@ -348,23 +397,25 @@ extension WebEngageSdkBridge: WEGInAppNotificationProtocol {
             return inAppNotificationData
         }
 
-        // ── Step 5: Cache for event dispatch ────────────────────────────────────
-        if !experimentId.isEmpty {
-            var cacheEntry = payload
-            cacheEntry["experimentId"] = experimentId
-            let layoutId    = str(raw["layoutId"] ?? raw["layout_id"]) ?? ""
-            if !layoutId.isEmpty    { cacheEntry["layoutId"]    = layoutId }
-            if !variationId.isEmpty { cacheEntry["variationId"] = variationId }
-            dataCache.put(experimentId: experimentId, data: cacheEntry)
-        }
-
-        // ── Step 6: Gate check — block duplicate fires for the same campaign ───
+        // ── Step 5: Gate check — block duplicate fires for the same campaign ───
         // Duplicates never reach the plugin; stay silent.
         if !experimentId.isEmpty {
             if activeExperimentIds.contains(experimentId) {
                 return inAppNotificationData
             }
             activeExperimentIds.insert(experimentId)
+        }
+
+        // ── Step 6: Cache for event dispatch ────────────────────────────────────
+        // After the gate, so a blocked duplicate can't overwrite the live campaign's payload.
+        if !experimentId.isEmpty {
+            var cacheEntry = payload
+            cacheEntry["experimentId"] = experimentId
+            let layoutId    = str(raw["layoutId"] ?? raw["layout_id"]) ?? ""
+            if !layoutId.isEmpty    { cacheEntry["layoutId"]    = layoutId }
+            if !variationId.isEmpty { cacheEntry["variationId"] = variationId }
+            cacheEntry[Self.preparedNotificationKey] = raw
+            dataCache.put(experimentId: experimentId, data: cacheEntry)
         }
 
         // ── Step 7: Forward to plugin, or drop at once ─────────────────────────

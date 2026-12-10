@@ -35,7 +35,8 @@ import DigiaEngage
 /// WebEngage preparing the same campaign on top of itself. An inline outcome
 /// fires only when its slot hides, and that may be never — binding to `outcome`
 /// would silence that experiment for the rest of the session. Modals are
-/// unaffected: the two settle together there.
+/// unaffected: the two settle together there. A PiP frees its hold on display,
+/// so while it is on screen the gate waits for the outcome.
 @MainActor
 public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
 
@@ -280,6 +281,8 @@ public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
         // holds still free. weak self: a parked task must not retain the plugin.
         Task { @MainActor [weak self] in
             _ = await presentation.holdReleased.value
+            // Hold the gate while on screen, or WebEngage re-delivers a live PiP.
+            if presentation.state == .displaying { _ = await presentation.outcome.value }
             self?.bridge.notifyDismissed(experimentId: experimentId)
         }
 
