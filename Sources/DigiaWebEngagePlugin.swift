@@ -223,7 +223,7 @@ public final class DigiaWebEngagePlugin: DigiaCEPPlugin {
     /// does the rest.
     private func dispatchInvalidation(campaignID: String) {
         guard let presentation = live[campaignID] else { return }
-        log.d("WebEngage dismissed the campaign itself — cancelling (experimentId=\(campaignID))", campaign: presentation.trigger.campaignKey)
+        log.d("In-app dismissed — cancelling (experimentId=\(campaignID))", campaign: presentation.trigger.campaignKey)
         presentation.cancel()
         // See `detach()`: the settled outcome is already here, and it is the honest answer.
         finish(
