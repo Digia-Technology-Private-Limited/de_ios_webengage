@@ -225,3 +225,28 @@ struct WebEngageSdkBridgeTests {
         #expect((value as? String)?.isEmpty == false)
     }
 }
+
+/// de_workspace#399: WebEngage iOS sends the variation under `id`.
+@Suite("WebEngageSdkBridge — variation id")
+struct WebEngageSdkBridgeVariationTests {
+
+    @Test("the iOS-shaped payload forwards WebEngage's variation id")
+    func forwardsVariationFromId() {
+        let bridge = WebEngageSdkBridge(config: WebEngagePluginConfig(diagnosticsEnabled: false))
+        var received: [[String: Any]] = []
+        bridge.registerInAppListener(onPayload: { received.append($0) }, onInvalidate: { _ in })
+
+        var stop = ObjCBool(false)
+        _ = withUnsafeMutablePointer(to: &stop) { pointer in
+            bridge.notificationPrepared(
+                ["notificationEncId": "~jqa801", "id": "b8a5847a", "digiaKey": "survey_plans_exit"],
+                shouldStop: pointer
+            )
+        }
+
+        #expect(received.count == 1)
+        #expect(received.first?["experimentId"] as? String == "~jqa801")
+        #expect(received.first?["variationId"] as? String == "b8a5847a",
+                "notification_view/close would name the experiment as the variation")
+    }
+}

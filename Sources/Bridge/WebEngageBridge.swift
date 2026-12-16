@@ -319,12 +319,17 @@ extension WebEngageSdkBridge: WEGInAppNotificationProtocol {
         // ── Step 2: Digia campaign → suppress WebEngage's own renderer ──────────
         stopRendering?.pointee = true
 
-        // ── Step 3: Ensure experimentId is forwarded under the canonical key ────
+        // ── Step 3: Ensure experimentId and variationId use the canonical keys ──
         let experimentId = str(raw["notificationEncId"]
                                ?? raw["experimentId"] ?? raw["experiment_id"]) ?? ""
+        // WebEngage iOS sends the variation under `id`, with no `variationId` key (de_workspace#399).
+        let variationId = str(raw["variationId"] ?? raw["variation_id"] ?? raw["id"]) ?? ""
         var payload = raw
         if !experimentId.isEmpty, payload["experimentId"] == nil {
             payload["experimentId"] = experimentId
+        }
+        if !variationId.isEmpty, payload["variationId"] == nil {
+            payload["variationId"] = variationId
         }
 
         // ── Step 4: Claimed, but not mappable → let go of everything ────────────
@@ -348,7 +353,6 @@ extension WebEngageSdkBridge: WEGInAppNotificationProtocol {
             var cacheEntry = payload
             cacheEntry["experimentId"] = experimentId
             let layoutId    = str(raw["layoutId"] ?? raw["layout_id"]) ?? ""
-            let variationId = str(raw["variationId"] ?? raw["variation_id"]) ?? ""
             if !layoutId.isEmpty    { cacheEntry["layoutId"]    = layoutId }
             if !variationId.isEmpty { cacheEntry["variationId"] = variationId }
             dataCache.put(experimentId: experimentId, data: cacheEntry)
