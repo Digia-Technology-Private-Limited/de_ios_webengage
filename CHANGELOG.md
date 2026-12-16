@@ -2,6 +2,11 @@
 
 All notable changes to Digia Engage WebEngage (iOS) are documented in this file.
 
+## [2.0.2] - 2026-12-16
+
+### Bug Fixes
+- Bug fixes and improvements.
+
 ## [2.0.1] - 2026-10-12
 
 ### Improvements
